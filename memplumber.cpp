@@ -97,7 +97,7 @@ namespace memplumb
 		struct AllocRecordChunk
 		{
 			/// @brief The maximum number of records per chunk
-			static const std::size_t RECORDS_PER_CHUNK = 16;
+			static constexpr std::size_t RECORDS_PER_CHUNK = 16;
 
 			/// @brief The next chunk in the linked list
 			MallocUPtr<AllocRecordChunk> next = nullptr;
