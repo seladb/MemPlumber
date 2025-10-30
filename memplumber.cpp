@@ -91,6 +91,105 @@ namespace memplumb
 
 		LogConfig logConfig{};
 
+		using FilenameBuffer = std::array<char, MEMPLUMBER_FILENAME_LEN>;
+
+		/// @brief A chunk of allocation records to reduce allocation overhead
+		struct AllocRecordChunk
+		{
+			/// @brief The maximum number of records per chunk
+			static const std::size_t RECORDS_PER_CHUNK = 16;
+
+			/// @brief The next chunk in the linked list
+			MallocUPtr<AllocRecordChunk> next = nullptr;
+
+			/// @brief The number of used slots in this chunk
+			size_t usedSlots = 0;
+			std::array<void*, RECORDS_PER_CHUNK> pointers{};
+			std::array<std::size_t, RECORDS_PER_CHUNK> sizes{};
+			/// @brief This array holds indices into the fileNamesStrings array.
+			/// @remarks Each value should point to a unique slot. No sharing is allowed.
+			std::array<size_t, RECORDS_PER_CHUNK> fileNameIndices{};
+			std::array<int, RECORDS_PER_CHUNK> lines{};
+
+			/// @brief This array holds the actual file name string.
+			///   It is separate to avoid moving large strings around when records are removed.
+			///   Index via fileIndices array.
+			std::array<FilenameBuffer, RECORDS_PER_CHUNK> fileNamesStrings{};
+
+			bool addRecord(void* pointer, std::size_t size, const char* file, int line)
+			{
+				if (usedSlots >= RECORDS_PER_CHUNK)
+				{
+					return false;
+				}
+
+				pointers[usedSlots] = pointer;
+				sizes[usedSlots] = size;
+
+				// Find a slot to copy the file name into
+				size_t fileSlotIndex = 0;
+				for (; fileSlotIndex < fileNamesStrings.size(); ++fileSlotIndex)
+				{
+					if (fileNamesStrings[fileSlotIndex][0] == '\0')
+					{
+						break;
+					}
+				}
+
+				// Copy the file name into the slot
+				auto& fileNameBuf = fileNamesStrings[fileSlotIndex];
+				std::strncpy(fileNameBuf.data(), file, fileNameBuf.size() - 1);
+				fileNameBuf[fileNameBuf.size() - 1] = '\0';
+
+				// Record the file name index
+				fileNameIndices[usedSlots] = fileSlotIndex;
+				lines[usedSlots] = line;
+				++usedSlots;
+				return true;
+			}
+
+			void removeRecord(std::size_t index)
+			{
+				if (index >= usedSlots)
+				{
+					return;
+				}
+
+				// Zero out the file name string for this record
+				// Note: Sinse the files are in C-string format, we can just set the first character to '\0'
+				fileNamesStrings[fileNameIndices[index]][0] = '\0';
+
+				// Move the last record to the removed spot to keep the array compact
+				pointers[index] = pointers[usedSlots - 1];
+				sizes[index] = sizes[usedSlots - 1];
+				fileNameIndices[index] = fileNameIndices[usedSlots - 1];
+				lines[index] = lines[usedSlots - 1];
+
+				// Clear the last slot (which is now a duplicate)
+				// Mostly to help with debugging, as it's not strictly necessary if proper access is maintained
+				pointers[usedSlots - 1] = nullptr;
+				sizes[usedSlots - 1] = 0;
+				fileNameIndices[usedSlots - 1] = 0;
+				lines[usedSlots - 1] = 0;
+
+				// Decrement the used slots count
+				--usedSlots;
+			}
+
+			/// @brief Get the file name for a given record index
+			/// @param index The index of the record
+			/// @return A pointer to the file name string
+			const char* getFileName(std::size_t index) const
+			{
+				if (index >= usedSlots)
+				{
+					return "N/A";
+				}
+				size_t fileSlotIndex = fileNameIndices[index];
+				return fileNamesStrings[fileSlotIndex].data();
+			}
+		};
+
 		class AllocationManager
 		{
 		public:
@@ -159,7 +258,7 @@ namespace memplumb
 							if (fd != nullptr)
 							{
 								fprintf(fd, "Active object at 0x%p (size %zu[bytes]) allocated in: %s:%d\n",
-								        chunk->pointers[i], chunk->sizes[i], chunk->files[i], chunk->lines[i]);
+								        chunk->pointers[i], chunk->sizes[i], chunk->getFileName(i), chunk->lines[i]);
 							}
 						}
 					}
@@ -186,62 +285,6 @@ namespace memplumb
 			}
 
 		private:
-			/// @brief A chunk of allocation records to reduce allocation overhead
-			struct AllocRecordChunk
-			{
-				/// @brief The maximum number of records per chunk
-				static const std::size_t RECORDS_PER_CHUNK = 16;
-
-				/// @brief The next chunk in the linked list
-				MallocUPtr<AllocRecordChunk> next = nullptr;
-
-				/// @brief The number of used slots in this chunk
-				size_t usedSlots = 0;
-				std::array<void*, RECORDS_PER_CHUNK> pointers{};
-				std::array<std::size_t, RECORDS_PER_CHUNK> sizes{};
-				std::array<const char*, RECORDS_PER_CHUNK> files{};
-				std::array<int, RECORDS_PER_CHUNK> lines{};
-
-				bool addRecord(void* pointer, std::size_t size, const char* file, int line)
-				{
-					if (usedSlots >= RECORDS_PER_CHUNK)
-					{
-						return false;
-					}
-
-					pointers[usedSlots] = pointer;
-					sizes[usedSlots] = size;
-					files[usedSlots] = file;
-					lines[usedSlots] = line;
-					++usedSlots;
-					return true;
-				}
-
-				void removeRecord(std::size_t index)
-				{
-					if (index >= usedSlots)
-					{
-						return;
-					}
-
-					// Move the last record to the removed spot to keep the array compact
-					pointers[index] = pointers[usedSlots - 1];
-					sizes[index] = sizes[usedSlots - 1];
-					files[index] = files[usedSlots - 1];
-					lines[index] = lines[usedSlots - 1];
-
-					// Clear the last slot (which is now a duplicate)
-					// Mostly to help with debugging, as it's not strictly necessary if proper access is maintained
-					pointers[usedSlots - 1] = nullptr;
-					sizes[usedSlots - 1] = 0;
-					files[usedSlots - 1] = nullptr;
-					lines[usedSlots - 1] = 0;
-
-					// Decrement the used slots count
-					--usedSlots;
-				}
-			};
-
 			/// @brief A bucket in the static hash table
 			struct HashTableBucket
 			{
@@ -352,7 +395,7 @@ namespace memplumb
 		{
 			// Switch to runtime tracking phase
 			trackingPhase = TrackingPhase::RuntimeTracking;
-			
+
 			// Legacy support
 			__program_started();
 		}
