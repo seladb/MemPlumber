@@ -67,10 +67,11 @@ namespace memplumb
 	MemoryState getStaticMemoryState();
 
 	/// @brief Dump the current memory state to a file
-	/// @param file The name of the file to which the memory state will be dumped. If an empty string, stdout
-	/// @param append Controls if the file will be appended to (if it already exists) or overridden. No effect on
-	/// stdout.
-	void dumpMemoryState(const char* file, bool append = false);
+	/// @param file The name of the file to which the memory state will be dumped.
+	///   If an empty string, stdout will be used instead.
+	/// @param append Controls if the file will be appended to (if it already exists) or overridden.
+	///   Has no effect on stdout.
+	void dumpMemoryState(const char* file = "", bool append = false);
 }  // namespace memplumb
 
 /**
