@@ -246,7 +246,7 @@ namespace memplumb
 					for (AllocRecordChunk* chunk = bucket.chunkHead.get(); chunk != nullptr; chunk = chunk->next.get())
 					{
 						// Each chunk represents an overhead allocation
-						state.activeLibOverheadAllocations++;
+						state.activeOverheadAllocations++;
 
 						// Add the number of used slots and their sizes
 						state.activeUserAllocations += chunk->usedSlots;
@@ -265,8 +265,7 @@ namespace memplumb
 				}
 
 				// Calculate the total chunk overhead.
-				state.activeLibOverheadAllocatedMemorySize =
-				    state.activeLibOverheadAllocations * sizeof(AllocRecordChunk);
+				state.activeOverheadAllocatedMemorySize = state.activeOverheadAllocations * sizeof(AllocRecordChunk);
 
 				// Dump summary if a file descriptor is provided
 				if (fd != nullptr)
@@ -278,7 +277,7 @@ namespace memplumb
 					        " - Total tracking allocations (overhead): %zu\n"
 					        " - Total tracking allocations size (overhead): %zu[bytes]\n",
 					        state.activeUserAllocations, state.activeUserAllocatedMemorySize,
-					        state.activeLibOverheadAllocations, state.activeLibOverheadAllocatedMemorySize);
+					        state.activeOverheadAllocations, state.activeOverheadAllocatedMemorySize);
 				}
 
 				return state;

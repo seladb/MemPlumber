@@ -52,10 +52,10 @@ namespace memplumb
 		size_t activeUserAllocatedMemorySize = 0;
 
 		/// @brief The number of active allocations by the MemPlumber library itself (overhead)
-		size_t activeLibOverheadAllocations = 0;
+		size_t activeOverheadAllocations = 0;
 
 		/// @brief The total size of active allocations by the MemPlumber library itself (overhead)
-		size_t activeLibOverheadAllocatedMemorySize = 0;
+		size_t activeOverheadAllocatedMemorySize = 0;
 	};
 
 	/// @brief Get the current memory state as tracked by MemPlumber
