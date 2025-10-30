@@ -1,4 +1,9 @@
+#include "memplumber.h"
+
 #include <new>
+#include <array>
+#include <memory>
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <stdint.h>
@@ -24,6 +29,369 @@
 #ifndef _NOEXCEPT
 #	define _NOEXCEPT noexcept
 #endif
+
+namespace memplumb
+{
+	namespace
+	{
+		/// @brief A deleter that uses free() to deallocate memory allocated with malloc()
+		/// @tparam T The type of the object to delete
+		template <typename T> struct MallocFreeDeleter
+		{
+			void operator()(T* ptr) const noexcept
+			{
+				if (ptr == nullptr)
+				{
+					return;
+				}
+
+				ptr->~T();
+				free(ptr);
+			}
+		};
+
+		/// @brief A unique_ptr that uses malloc/free for memory management
+		/// @tparam T The type of the object being managed
+		template <typename T> using MallocUPtr = std::unique_ptr<T, MallocFreeDeleter<T>>;
+
+		/// @brief Creates a unique_ptr that uses malloc/free for memory management
+		/// @tparam T The type of the object to create
+		/// @tparam ...Args The types of the constructor arguments
+		/// @param ...args The constructor arguments
+		/// @return A MallocUPtr managing the newly created object
+		template <typename T, typename... Args> MallocUPtr<T> make_malloc_unique(Args&&... args)
+		{
+			T* ptr = static_cast<T*>(malloc(sizeof(T)));
+			if (!ptr)
+			{
+				throw std::bad_alloc();
+			}
+
+			// Construct the object in the allocated memory via placement new
+			try
+			{
+				new (ptr) T(std::forward<Args>(args)...);
+			}
+			catch (...)
+			{
+				// If construction throws, free the allocated memory and rethrow the exception
+				free(ptr);
+				throw;
+			}
+
+			return MallocUPtr<T>(ptr);
+		}
+
+		struct LogConfig
+		{
+			bool verbose = false;
+			bool append = false;
+			FILE* fd = nullptr;
+		};
+
+		LogConfig logConfig{};
+
+		class AllocationManager
+		{
+		public:
+			void setTrackingEnabled(bool enabled)
+			{
+				m_TrackingEnabled = enabled;
+			}
+
+			bool isTrackingEnabled() const
+			{
+				return m_TrackingEnabled;
+			}
+
+			/// @brief Allocate memory and record the allocation
+			/// @param[in] size The size of the memory to allocate
+			/// @param[in] fileName A pointer to the name of the file where the allocation was requested
+			/// @param[in] line The line number in the file where the allocation was requested
+			/// @return A pointer to the allocated memory
+			void* allocate(std::size_t size, char const* fileName = "N/A", int line = 0)
+			{
+				// Allocate the requested memory
+				void* userPointer = malloc(size);
+				if (isTrackingEnabled())
+				{
+					recordAllocation(userPointer, size, fileName, line);
+				}
+				return userPointer;
+			}
+
+			/// @brief Deallocate memory and drop the allocation record
+			/// @param[in] pointer A pointer to the memory to deallocate
+			/// @param[in] fileName A pointer to the name of the file where the deallocation was requested
+			/// @param[in] line The line number in the file where the deallocation was requested
+			void deallocate(void* pointer, char const* fileName = "N/A", int line = 0)
+			{
+				if (isTrackingEnabled())
+				{
+					dropAllocationRecord(pointer);
+				}
+				free(pointer);
+			}
+
+			/// @brief Get the current memory state as tracked by this manager
+			/// @param fd An optional file descriptor to which to dump detailed information about the memory state.
+			/// @return A MemoryState structure containing information about active allocations
+			MemoryState getMemoryState(FILE* fd = nullptr) const
+			{
+				MemoryState state{};
+
+				// Iterate over all buckets in the hash table
+				for (const auto& bucket : m_HashTable)
+				{
+					// Iterate over all chunks in the bucket
+					for (AllocRecordChunk* chunk = bucket.chunkHead.get(); chunk != nullptr; chunk = chunk->next.get())
+					{
+						// Each chunk represents an overhead allocation
+						state.activeLibOverheadAllocations++;
+
+						// Add the number of used slots and their sizes
+						state.activeUserAllocations += chunk->usedSlots;
+						for (std::size_t i = 0; i < chunk->usedSlots; ++i)
+						{
+							state.activeUserAllocatedMemorySize += chunk->sizes[i];
+
+							// Dump individual allocation info
+							if (fd != nullptr)
+							{
+								fprintf(fd, "Active object at 0x%p (size %zu[bytes]) allocated in: %s:%d\n",
+								        chunk->pointers[i], chunk->sizes[i], chunk->files[i], chunk->lines[i]);
+							}
+						}
+					}
+				}
+
+				// Calculate the total chunk overhead.
+				state.activeLibOverheadAllocatedMemorySize =
+				    state.activeLibOverheadAllocations * sizeof(AllocRecordChunk);
+
+				// Dump summary if a file descriptor is provided
+				if (fd != nullptr)
+				{
+					fprintf(fd,
+					        "Summary:\n"
+					        " - Total active user allocations: %zu\n"
+					        " - Total active user allocations size: %zu[bytes]\n"
+					        " - Total tracking allocations (overhead): %zu\n"
+					        " - Total tracking allocations size (overhead): %zu[bytes]\n",
+					        state.activeUserAllocations, state.activeUserAllocatedMemorySize,
+					        state.activeLibOverheadAllocations, state.activeLibOverheadAllocatedMemorySize);
+				}
+
+				return state;
+			}
+
+		private:
+			/// @brief A chunk of allocation records to reduce allocation overhead
+			struct AllocRecordChunk
+			{
+				/// @brief The maximum number of records per chunk
+				static const std::size_t RECORDS_PER_CHUNK = 16;
+
+				/// @brief The next chunk in the linked list
+				MallocUPtr<AllocRecordChunk> next = nullptr;
+
+				/// @brief The number of used slots in this chunk
+				size_t usedSlots = 0;
+				std::array<void*, RECORDS_PER_CHUNK> pointers{};
+				std::array<std::size_t, RECORDS_PER_CHUNK> sizes{};
+				std::array<const char*, RECORDS_PER_CHUNK> files{};
+				std::array<int, RECORDS_PER_CHUNK> lines{};
+
+				bool addRecord(void* pointer, std::size_t size, const char* file, int line)
+				{
+					if (usedSlots >= RECORDS_PER_CHUNK)
+					{
+						return false;
+					}
+
+					pointers[usedSlots] = pointer;
+					sizes[usedSlots] = size;
+					files[usedSlots] = file;
+					lines[usedSlots] = line;
+					++usedSlots;
+					return true;
+				}
+
+				void removeRecord(std::size_t index)
+				{
+					if (index >= usedSlots)
+					{
+						return;
+					}
+
+					// Move the last record to the removed spot to keep the array compact
+					pointers[index] = pointers[usedSlots - 1];
+					sizes[index] = sizes[usedSlots - 1];
+					files[index] = files[usedSlots - 1];
+					lines[index] = lines[usedSlots - 1];
+
+					// Clear the last slot (which is now a duplicate)
+					// Mostly to help with debugging, as it's not strictly necessary if proper access is maintained
+					pointers[usedSlots - 1] = nullptr;
+					sizes[usedSlots - 1] = 0;
+					files[usedSlots - 1] = nullptr;
+					lines[usedSlots - 1] = 0;
+
+					// Decrement the used slots count
+					--usedSlots;
+				}
+			};
+
+			/// @brief A bucket in the static hash table
+			struct HashTableBucket
+			{
+				MallocUPtr<AllocRecordChunk> chunkHead = nullptr;
+			};
+
+			/// @brief Record a new allocation in the manager
+			/// @param pointer A pointer to the allocated memory block
+			/// @param size The size of the allocated memory block
+			/// @param file A pointer to the name of the file where the allocation was requested
+			/// @param line The line number in the file where the allocation was requested
+			void recordAllocation(void* pointer, std::size_t size, const char* file, int line)
+			{
+				// Get the appropriate bucket for the pointer
+				auto& bucket = getBucket(pointer);
+
+				// If the bucket has no chunks yet, create the first chunk
+				if (bucket.chunkHead == nullptr)
+				{
+					bucket.chunkHead = make_malloc_unique<AllocRecordChunk>();
+				}
+
+				// Try to add the record to existing chunks first
+				AllocRecordChunk* chunk = bucket.chunkHead.get();
+				while (true)
+				{
+					if (chunk->addRecord(pointer, size, file, line))
+					{
+						return;  // Successfully added
+					}
+
+					// If we're at the last chunk, break to create a new one
+					if (chunk->next == nullptr)
+					{
+						break;
+					}
+
+					// Move to the next chunk
+					chunk = chunk->next.get();
+				}
+
+				// If we reach here, all existing chunks are full;
+				// Create a new chunk, store the record, and link it
+				auto newChunk = make_malloc_unique<AllocRecordChunk>();
+				newChunk->addRecord(pointer, size, file, line);
+				chunk->next = std::move(newChunk);
+			}
+
+			/// @brief Drop the allocation record for a given pointer
+			/// @param pointer A pointer to the memory block whose allocation record should be dropped
+			void dropAllocationRecord(void* pointer)
+			{
+				auto& bucket = getBucket(pointer);
+				for (AllocRecordChunk* chunk = bucket.chunkHead.get(); chunk != nullptr; chunk = chunk->next.get())
+				{
+					// std::find has SIMD optimizations in many standard library implementations
+					// for contiguous sequences of trivial types like 'void*'.
+					auto it = std::find(chunk->pointers.begin(), chunk->pointers.begin() + chunk->usedSlots, pointer);
+					if (it != chunk->pointers.end())
+					{
+						size_t index = std::distance(chunk->pointers.begin(), it);
+						chunk->removeRecord(index);
+						return;
+					}
+				}
+			}
+
+			HashTableBucket& getBucket(void* pointer)
+			{
+				const size_t bucketIndex = MEMPLUMBER_HASH(pointer);
+				return m_HashTable[bucketIndex];
+			}
+
+			/// @brief Hash table to store allocation records
+			std::array<HashTableBucket, MEMPLUMBER_HASHTABLE_SIZE> m_HashTable{};
+			bool m_TrackingEnabled = true;
+		};
+
+		AllocationManager runtimeAllocManager{};
+		AllocationManager staticAllocManager{};
+
+		enum class TrackingPhase
+		{
+			Disabled,
+			StaticTracking,
+			RuntimeTracking,
+		};
+
+		/// @brief Gets the initial tracking phase based on compile-time flags.
+		///
+		/// Used control if tracking is enabled for static variables at startup.
+		/// @return The initial TrackingPhase at program startup.
+		constexpr TrackingPhase getInitialTrackingPhase()
+		{
+#ifdef COLLECT_STATIC_VAR_DATA
+			return TrackingPhase::StaticTracking;
+#else
+			return TrackingPhase::Disabled;
+#endif  // COLLECT_STATIC_VAR_DATA
+		}
+
+		TrackingPhase trackingPhase = getInitialTrackingPhase();
+	}  // namespace
+
+	namespace internal
+	{
+		void signalProgramStarted()
+		{
+			// Switch to runtime tracking phase
+			trackingPhase = TrackingPhase::RuntimeTracking;
+			
+			// Legacy support
+			__program_started();
+		}
+	}  // namespace internal
+
+	void configureLogging(bool verbose, const char* fileDumperName, bool append)
+	{
+		logConfig.verbose = verbose;
+		// logConfig.fileDumperName = fileDumperName;
+		logConfig.append = append;
+
+		// Close any previously opened file
+		// Open the file if needed
+	}
+
+	MemoryState getMemoryState()
+	{
+		return runtimeAllocManager.getMemoryState();
+	}
+
+	MemoryState getStaticMemoryState()
+	{
+#ifdef COLLECT_STATIC_VAR_DATA
+		return staticAllocManager.getMemoryState();
+#else
+		return MemoryState{ 0, 0 };
+#endif  // COLLECT_STATIC_VAR_DATA
+	}
+
+	void dumpMemoryState(const char* file, bool append = false)
+	{
+		// TODO: Open file
+		FILE* fd = nullptr;
+
+		runtimeAllocManager.getMemoryState(fd);
+
+		// Close file
+	}
+}  // namespace memplumb
 
 class MemPlumberInternal
 {

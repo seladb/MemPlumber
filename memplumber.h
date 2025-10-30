@@ -18,6 +18,61 @@ void operator delete(void* pointer, std::size_t size);
 void operator delete[](void* pointer, std::size_t size);
 #endif
 
+namespace memplumb
+{
+	namespace internal
+	{
+		/// @brief Signal that the program has started (used for static variable tracking)
+		void signalProgramStarted();
+	}  // namespace internal
+
+	/// @brief Configure the logging options of MemPlumber allocations
+	/// @param[in] verbose If true, the runtime will log each memory allocation and deallocation
+	/// @param[in] fileDumperName The name of the file to which the logging information will be dumped. If an empty,
+	/// stdout will be used instead.
+	/// @param[in] append Controls if the logging information will be appended to the file (if it already exists) or if
+	/// the file will be overridden.
+	void configureLogging(bool verbose, const char* fileDumperName = "", bool append = false);
+
+	/// @brief Start tracking memory allocations
+	void startTracking();
+
+	/// @brief Stop tracking memory allocations
+	void stopTracking();
+
+	/// @brief Stop tracking memory allocations and free all allocated memory
+	void stopTrackingAndFreeAllMemory();
+
+	struct MemoryState
+	{
+		/// @brief The number of active allocations
+		size_t activeUserAllocations = 0;
+
+		/// @brief The total size of active allocations
+		size_t activeUserAllocatedMemorySize = 0;
+
+		/// @brief The number of active allocations by the MemPlumber library itself (overhead)
+		size_t activeLibOverheadAllocations = 0;
+
+		/// @brief The total size of active allocations by the MemPlumber library itself (overhead)
+		size_t activeLibOverheadAllocatedMemorySize = 0;
+	};
+
+	/// @brief Get the current memory state as tracked by MemPlumber
+	/// @return A MemoryState structure containing information about active allocations
+	MemoryState getMemoryState();
+
+	/// @brief Get the current memory state of static variables as tracked by MemPlumber
+	/// @return A MemoryState structure containing information about static variable allocations
+	MemoryState getStaticMemoryState();
+
+	/// @brief Dump the current memory state to a file
+	/// @param file The name of the file to which the memory state will be dumped. If an empty string, stdout
+	/// @param append Controls if the file will be appended to (if it already exists) or overridden. No effect on
+	/// stdout.
+	void dumpMemoryState(const char* file, bool append = false);
+}  // namespace memplumb
+
 /**
  * @class MemPlumber
  * The main interface for MemPlumber. Contains the different methods for start & stop debugging, dump memory leaks and
@@ -112,7 +167,7 @@ public:
 #	define MEMPLUMBER_MAIN(programMain)                                                                               \
 		int main(int argc, char* argv[])                                                                               \
 		{                                                                                                              \
-			__program_started();                                                                                       \
+			memplumb::internal::signalProgramStarted();                                                                          \
 			return programMain(argc, argv);                                                                            \
 		}
 
