@@ -89,8 +89,6 @@ namespace memplumb
 			FILE* fd = nullptr;
 		};
 
-		LogConfig logConfig{};
-
 		using FilenameBuffer = std::array<char, MEMPLUMBER_FILENAME_LEN>;
 
 		/// @brief A chunk of allocation records to reduce allocation overhead
@@ -362,9 +360,6 @@ namespace memplumb
 			bool m_TrackingEnabled = true;
 		};
 
-		AllocationManager runtimeAllocManager{};
-		AllocationManager staticAllocManager{};
-
 		enum class TrackingPhase
 		{
 			Disabled,
@@ -384,6 +379,39 @@ namespace memplumb
 			return TrackingPhase::Disabled;
 #endif  // COLLECT_STATIC_VAR_DATA
 		}
+
+		struct FileCloseDeleter
+		{
+			void operator()(FILE* file) const noexcept
+			{
+				// std::unique_ptr will not call the deleter for nullptr
+				fflush(file);
+				fclose(file);
+			}
+		};
+
+		std::unique_ptr<FILE, FileCloseDeleter> openFile(char const* fileName, bool append)
+		{
+			const char* mode = append ? "at" : "wt";
+			auto file = std::unique_ptr<FILE, FileCloseDeleter>(fopen(fileName, mode));
+
+			if (!file)
+			{
+				fprintf(stderr, "WARNING: couldn't open file `%s`\n", fileName);
+				return nullptr;
+			}
+
+			return file;
+		}
+	}  // namespace
+
+	// Global state
+	namespace
+	{
+		LogConfig logConfig{};
+
+		AllocationManager runtimeAllocManager{};
+		AllocationManager staticAllocManager{};
 
 		TrackingPhase trackingPhase = getInitialTrackingPhase();
 	}  // namespace
@@ -410,6 +438,21 @@ namespace memplumb
 		// Open the file if needed
 	}
 
+	void startTracking()
+	{
+		runtimeAllocManager.setTrackingEnabled(true);
+	}
+
+	void stopTracking()
+	{
+		runtimeAllocManager.setTrackingEnabled(false);
+	}
+
+	void stopTrackingAndFreeAllMemory()
+	{
+		stopTracking();
+	}
+
 	MemoryState getMemoryState()
 	{
 		return runtimeAllocManager.getMemoryState();
@@ -424,14 +467,23 @@ namespace memplumb
 #endif  // COLLECT_STATIC_VAR_DATA
 	}
 
-	void dumpMemoryState(const char* file, bool append = false)
+	void dumpMemoryState(const char* file, bool append)
 	{
-		// TODO: Open file
-		FILE* fd = nullptr;
+		std::unique_ptr<FILE, FileCloseDeleter> fileDesc;
+		FILE* fd = stdout;
+
+		if (file != nullptr && strncmp(file, "", 1000) != 0)
+		{
+			fileDesc = openFile(file, append);
+			if (fileDesc == nullptr)
+			{
+				return;  // Failed to open file
+			}
+
+			fd = fileDesc.get();
+		}
 
 		runtimeAllocManager.getMemoryState(fd);
-
-		// Close file
 	}
 }  // namespace memplumb
 
