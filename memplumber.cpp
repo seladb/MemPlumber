@@ -81,38 +81,6 @@ namespace
 		}
 	};
 
-	/// @brief A unique_ptr that uses malloc/free for memory management
-	/// @tparam T The type of the object being managed
-	template <typename T> using MallocUPtr = std::unique_ptr<T, MallocFreeDeleter<T>>;
-
-	/// @brief Creates a unique_ptr that uses malloc/free for memory management
-	/// @tparam T The type of the object to create
-	/// @tparam ...Args The types of the constructor arguments
-	/// @param ...args The constructor arguments
-	/// @return A MallocUPtr managing the newly created object
-	template <typename T, typename... Args> MallocUPtr<T> make_malloc_unique(Args&&... args)
-	{
-		T* ptr = static_cast<T*>(malloc(sizeof(T)));
-		if (!ptr)
-		{
-			throw std::bad_alloc();
-		}
-
-		// Construct the object in the allocated memory via placement new
-		try
-		{
-			new (ptr) T(std::forward<Args>(args)...);
-		}
-		catch (...)
-		{
-			// If construction throws, free the allocated memory and rethrow the exception
-			free(ptr);
-			throw;
-		}
-
-		return MallocUPtr<T>(ptr);
-	}
-
 	struct FileCloseDeleter
 	{
 		void operator()(FILE* file) const noexcept
