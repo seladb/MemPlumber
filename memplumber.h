@@ -2,8 +2,7 @@
 
 #include <string>
 #include <new>
-#include <stdint.h>
-#include "memplumber-internals.h"
+#include <cstdint>
 
 // Prototypes
 void* operator new(std::size_t size, const char* file, int line);
@@ -71,7 +70,8 @@ namespace memplumb
 	///   If an empty string or nullptr, stdout will be used instead.
 	/// @param append Controls if the file will be appended to (if it already exists) or overridden.
 	///   Has no effect on stdout.
-	void dumpMemoryState(const char* file = "", bool append = false);
+	MemoryState dumpMemoryState(const char* file = "", bool append = false);
+	MemoryState dumpStaticMemoryState(const char* file = "", bool append = false);
 }  // namespace memplumb
 
 /**
@@ -102,7 +102,8 @@ public:
 	 */
 	static void start(bool verbose = false, const char* fileDumperName = "", bool append = false)
 	{
-		__start(verbose, fileDumperName, append);
+		memplumb::configureLogging(verbose, fileDumperName, append);
+		memplumb::startTracking();
 	}
 
 	/**
@@ -110,7 +111,7 @@ public:
 	 */
 	static void stop()
 	{
-		__stop();
+		memplumb::stopTracking();
 	}
 
 	/**
@@ -119,7 +120,7 @@ public:
 	 */
 	static void stopAndFreeAllMemory()
 	{
-		__stop_and_free_all_mem();
+		memplumb::stopTrackingAndFreeAllMemory();
 	}
 
 	/**
@@ -138,7 +139,9 @@ public:
 	static void memLeakCheck(size_t& memLeakCount, uint64_t& memLeakSize, bool verbose = false,
 	                         const char* fileDumperName = "", bool append = false)
 	{
-		__mem_leak_check(memLeakCount, memLeakSize, verbose, fileDumperName, append);
+		auto state = memplumb::dumpMemoryState(fileDumperName, append);
+		memLeakCount = state.activeUserAllocations;
+		memLeakSize = state.activeUserAllocatedMemorySize;
 	}
 
 	/**
@@ -159,11 +162,13 @@ public:
 	static void staticMemCheck(size_t& memCount, uint64_t& memSize, bool verbose = false,
 	                           const char* fileDumperName = "", bool append = false)
 	{
-		__static_mem_check(memCount, memSize, verbose, fileDumperName, append);
+		auto state = memplumb::dumpStaticMemoryState(fileDumperName, append);
+		memCount = state.activeUserAllocations;
+		memSize = state.activeUserAllocatedMemorySize;
 	}
 };
 
-#ifdef COLLECT_STATIC_VAR_DATA
+#ifdef MEMPLUMBER_COLLECT_STATIC_VAR_DATA
 
 #	define MEMPLUMBER_MAIN(programMain)                                                                               \
 		int main(int argc, char* argv[])                                                                               \
@@ -172,4 +177,4 @@ public:
 			return programMain(argc, argv);                                                                            \
 		}
 
-#endif  // COLLECT_STATIC_VAR_DATA
+#endif  // MEMPLUMBER_COLLECT_STATIC_VAR_DATA

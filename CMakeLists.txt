@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.12)
 project(memplumber CXX)
 
-add_library(memplumber memplumber.cpp)
+add_library(memplumber "memplumber.cpp")
+
+target_sources(memplumber PRIVATE "memplumber.h")
 
 # MAIN_PROJECT CHECK
 set(MEMPLUMBER_MAIN_PROJECT OFF)
@@ -20,7 +22,7 @@ option(MEMPLUMBER_BUILD_TESTS "Build Tests" ${MEMPLUMBER_MAIN_PROJECT})
 option(MEMPLUMBER_BUILD_EXAMPLES "Build Examples" ${MEMPLUMBER_MAIN_PROJECT})
 
 if(MEMPLUMBER_COLLECT_STATIC_VAR_DATA)
-    add_definitions(-DCOLLECT_STATIC_VAR_DATA)
+    add_definitions(-DMEMPLUMBER_COLLECT_STATIC_VAR_DATA)
 endif()
 
 target_include_directories(memplumber PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
