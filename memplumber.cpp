@@ -455,6 +455,7 @@ namespace memplumb
 			// Close any previously opened file and reset to stdout
 			globalLogger.fileDesc.reset();
 			globalLogger.logger.fd = stdout;
+			globalLogger.logger.verbose = false;
 			return;
 		}
 
@@ -477,6 +478,7 @@ namespace memplumb
 			globalLogger.fileDesc.reset();
 			globalLogger.logger.fd = stdout;
 		}
+		globalLogger.logger.verbose = true;
 	}
 
 	void startTracking()
@@ -514,7 +516,7 @@ namespace memplumb
 		std::unique_ptr<FILE, FileCloseDeleter> fileDesc;
 
 		// Default to stdout
-		Logger logger{ stdout };
+		Logger logger{ stdout, true /* verbose */ };
 
 		if (file != nullptr && strncmp(file, "", 1000) != 0)
 		{
@@ -547,7 +549,7 @@ namespace memplumb
 	{
 		std::unique_ptr<FILE, FileCloseDeleter> fileDesc;
 		// Default to stdout
-		Logger logger{ stdout };
+		Logger logger{ stdout, true /* verbose */ };
 		if (file != nullptr && strncmp(file, "", 1000) != 0)
 		{
 			fileDesc = openFile(file, append);
