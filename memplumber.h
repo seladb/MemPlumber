@@ -173,7 +173,7 @@ public:
 #	define MEMPLUMBER_MAIN(programMain)                                                                               \
 		int main(int argc, char* argv[])                                                                               \
 		{                                                                                                              \
-			memplumb::internal::signalProgramStarted();                                                                          \
+			memplumb::internal::signalProgramStarted();                                                                \
 			return programMain(argc, argv);                                                                            \
 		}
 

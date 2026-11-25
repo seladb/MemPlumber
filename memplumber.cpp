@@ -257,6 +257,10 @@ namespace memplumb
 				{
 					m_AllocationList.tail = record.prev;
 				}
+
+				// Detach the record from the list.
+				record.next = nullptr;
+				record.prev = nullptr;
 			}
 
 			/// @brief Get the current memory state as tracked by this manager
