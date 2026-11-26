@@ -12,6 +12,7 @@
 #include <atomic>
 #include <stdexcept>
 #include <type_traits>
+#include <thread>
 
 #ifndef MEMPLUMBER_FILENAME_LEN
 #	define MEMPLUMBER_FILENAME_LEN 100
@@ -65,22 +66,6 @@ namespace
 	}
 #endif
 
-	/// @brief A deleter that uses free() to deallocate memory allocated with malloc()
-	/// @tparam T The type of the object to delete
-	template <typename T> struct MallocFreeDeleter
-	{
-		void operator()(T* ptr) const noexcept
-		{
-			if (ptr == nullptr)
-			{
-				return;
-			}
-
-			ptr->~T();
-			free(ptr);
-		}
-	};
-
 	struct FileCloseDeleter
 	{
 		void operator()(FILE* file) const noexcept
@@ -104,28 +89,76 @@ namespace
 
 		return file;
 	}
+
+	/// @brief Reenterant spinlock that can be locked multiple times by the same thread.
+	/// 
+	/// The calling thread must call unlock() the same number of times it called lock() to fully release the lock.
+	/// The behavior is undefined if a thread terminates while holding the lock.
+	class ThreadOwnerSpinLock
+	{
+	public:
+		void lock()
+		{
+			std::thread::id thisThreadId = std::this_thread::get_id();
+
+			if (m_owningThreadId.load(std::memory_order_relaxed) == thisThreadId)
+			{
+				m_lockCount++;  // Reentrant lock, increment the count and return
+				return;
+			}
+
+			std::thread::id expected;
+
+			while (!m_owningThreadId.compare_exchange_weak(expected, thisThreadId, std::memory_order_acquire))
+			{
+				expected = std::thread::id();  // Reset expected to default value for the next iteration
+				                               // Spin until the lock is acquired
+
+				// TODO: Consider yielding the thread or using a backoff strategy to reduce CPU usage during contention
+			}
+
+			m_lockCount = 1;
+		}
+
+		void unlock()
+		{
+			std::thread::id thisThreadId = std::this_thread::get_id();
+
+			if (m_owningThreadId.load(std::memory_order_relaxed) != thisThreadId)
+			{
+				throw std::runtime_error("Unlock called from a thread that does not own the lock");
+			}
+
+			if (--m_lockCount == 0)
+			{
+				m_owningThreadId.store(std::thread::id(), std::memory_order_release);
+			}
+		}
+
+	private:
+		std::atomic<std::thread::id> m_owningThreadId{ std::thread::id() };
+		int m_lockCount{ 0 };
+	};
+
+	struct LockGuard
+	{
+		LockGuard(ThreadOwnerSpinLock& lock) noexcept : lock(lock)
+		{
+			lock.lock();
+		}
+		~LockGuard() noexcept
+		{
+			lock.unlock();
+		}
+	private:
+		ThreadOwnerSpinLock& lock;
+	};
 }  // namespace
 
 namespace memplumb
 {
 	namespace
 	{
-		struct SpinLockGuard
-		{
-			std::atomic_flag& lock;
-			SpinLockGuard(std::atomic_flag& lock) noexcept : lock(lock)
-			{
-				while (lock.test_and_set(std::memory_order_acquire))
-				{
-					// spin until the lock is released
-				}
-			}
-			~SpinLockGuard() noexcept
-			{
-				lock.clear(std::memory_order_release);
-			}
-		};
-
 		using FilenameBuffer = std::array<char, MEMPLUMBER_FILENAME_LEN>;
 		static_assert(FilenameBuffer{}.size() > 0, "FilenameBuffer must have a positive size");
 
@@ -208,7 +241,7 @@ namespace memplumb
 				}
 
 				// Begin critical section to modify the allocation list
-				SpinLockGuard guard(m_Lock);
+				LockGuard guard(m_Lock);
 				record.manager = this;
 
 				// Insert the record at the head of the linked list
@@ -235,7 +268,7 @@ namespace memplumb
 				}
 
 				// Begin critical section to modify the allocation list
-				SpinLockGuard guard(m_Lock);
+				LockGuard guard(m_Lock);
 				record.manager = nullptr;
 
 				// Unlink the record from the linked list
@@ -269,7 +302,7 @@ namespace memplumb
 			MemoryState getMemoryState(Logger* logger = nullptr) const
 			{
 				// Begin critical section to read the allocation list
-				SpinLockGuard guard(m_Lock);
+				LockGuard guard(m_Lock);
 
 				MemoryState state{};
 				for (AllocRecord* record = m_AllocationList.head; record != nullptr; record = record->next)
@@ -296,7 +329,7 @@ namespace memplumb
 
 			const char* m_Name = nullptr;
 			LinkedList m_AllocationList;
-			mutable std::atomic_flag m_Lock = ATOMIC_FLAG_INIT;
+			mutable ThreadOwnerSpinLock m_Lock;
 		};
 
 		/// @brief Allocates a memory block and associates it with the provided manager.
