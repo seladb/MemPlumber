@@ -1,6 +1,23 @@
 # cmake build dir
 **/build
 
+#Visual studio generated files
+*.pdb
+*.ilk
+*.log
+*.obj
+*.idb
+*.tlog
+*.VC.db
+*.vcxproj.user
+**/.vs
+CMakeSettings.json
+
+#Visual Studio Projects
+mk/vs2015/**
+mk/vs2017/**
+mk/vs2019/**
+
 # Visual Studio Code
 .cproject
 .project
