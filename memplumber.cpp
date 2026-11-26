@@ -92,7 +92,7 @@ namespace
 	}
 
 	/// @brief Reenterant spinlock that can be locked multiple times by the same thread.
-	/// 
+	///
 	/// The calling thread must call unlock() the same number of times it called lock() to fully release the lock.
 	/// The behavior is undefined if a thread terminates while holding the lock, or if a thread attempts to unlock a
 	/// lock it does not own.
@@ -155,6 +155,7 @@ namespace
 		{
 			lock.unlock();
 		}
+
 	private:
 		ThreadOwnerSpinLock& lock;
 	};
@@ -553,12 +554,12 @@ namespace memplumb
 #endif  // COLLECT_STATIC_VAR_DATA
 	}
 
-	MemoryState dumpMemoryState(const char* file, bool append)
+	MemoryState dumpMemoryState(bool verbose, const char* file, bool append)
 	{
 		std::unique_ptr<FILE, FileCloseDeleter> fileDesc;
 
 		// Default to stdout
-		Logger logger{ stdout, true /* verbose */ };
+		Logger logger{ stdout, verbose };
 
 		if (file != nullptr && strncmp(file, "", 1000) != 0)
 		{
@@ -587,11 +588,11 @@ namespace memplumb
 		return state;
 	}
 
-	MemoryState dumpStaticMemoryState(const char* file, bool append)
+	MemoryState dumpStaticMemoryState(bool verbose, const char* file, bool append)
 	{
 		std::unique_ptr<FILE, FileCloseDeleter> fileDesc;
 		// Default to stdout
-		Logger logger{ stdout, true /* verbose */ };
+		Logger logger{ stdout, verbose };
 		if (file != nullptr && strncmp(file, "", 1000) != 0)
 		{
 			fileDesc = openFile(file, append);

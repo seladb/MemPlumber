@@ -70,8 +70,8 @@ namespace memplumb
 	///   If an empty string or nullptr, stdout will be used instead.
 	/// @param append Controls if the file will be appended to (if it already exists) or overridden.
 	///   Has no effect on stdout.
-	MemoryState dumpMemoryState(const char* file = "", bool append = false);
-	MemoryState dumpStaticMemoryState(const char* file = "", bool append = false);
+	MemoryState dumpMemoryState(bool verbose, const char* file = "", bool append = false);
+	MemoryState dumpStaticMemoryState(bool verbose, const char* file = "", bool append = false);
 }  // namespace memplumb
 
 /**
@@ -139,7 +139,7 @@ public:
 	static void memLeakCheck(size_t& memLeakCount, uint64_t& memLeakSize, bool verbose = false,
 	                         const char* fileDumperName = "", bool append = false)
 	{
-		auto state = memplumb::dumpMemoryState(fileDumperName, append);
+		auto state = memplumb::dumpMemoryState(verbose, fileDumperName, append);
 		memLeakCount = state.activeUserAllocations;
 		memLeakSize = state.activeUserAllocatedMemorySize;
 	}
@@ -162,7 +162,7 @@ public:
 	static void staticMemCheck(size_t& memCount, uint64_t& memSize, bool verbose = false,
 	                           const char* fileDumperName = "", bool append = false)
 	{
-		auto state = memplumb::dumpStaticMemoryState(fileDumperName, append);
+		auto state = memplumb::dumpStaticMemoryState(verbose, fileDumperName, append);
 		memCount = state.activeUserAllocations;
 		memSize = state.activeUserAllocatedMemorySize;
 	}
