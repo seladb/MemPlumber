@@ -25,3 +25,4 @@ mk/vs2019/**
 .favorites.json
 
 .venv
+/.github/copilot-instructions.md

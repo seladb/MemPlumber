@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cassert>
 #include <atomic>
 #include <stdexcept>
 #include <type_traits>
@@ -93,7 +94,8 @@ namespace
 	/// @brief Reenterant spinlock that can be locked multiple times by the same thread.
 	/// 
 	/// The calling thread must call unlock() the same number of times it called lock() to fully release the lock.
-	/// The behavior is undefined if a thread terminates while holding the lock.
+	/// The behavior is undefined if a thread terminates while holding the lock, or if a thread attempts to unlock a
+	/// lock it does not own.
 	class ThreadOwnerSpinLock
 	{
 	public:
@@ -122,12 +124,13 @@ namespace
 
 		void unlock()
 		{
+#ifndef NDEBUG
 			std::thread::id thisThreadId = std::this_thread::get_id();
-
-			if (m_owningThreadId.load(std::memory_order_relaxed) != thisThreadId)
-			{
-				throw std::runtime_error("Unlock called from a thread that does not own the lock");
-			}
+			std::thread::id owningThreadId = m_owningThreadId.load(std::memory_order_relaxed);
+			assert(owningThreadId == thisThreadId &&
+			       "ThreadOwnerSpinLock::unlock() called by a thread that does not own the lock");
+#endif  // NDEBUG
+			assert(m_lockCount > 0 && "ThreadOwnerSpinLock::unlock() called when lock count is already zero");
 
 			if (--m_lockCount == 0)
 			{
@@ -146,6 +149,8 @@ namespace
 		{
 			lock.lock();
 		}
+		LockGuard(const LockGuard&) = delete;
+		LockGuard& operator=(const LockGuard&) = delete;
 		~LockGuard() noexcept
 		{
 			lock.unlock();
