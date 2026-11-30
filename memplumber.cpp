@@ -130,8 +130,10 @@ namespace memplumb
 			//
 			// Pointer should be accessed through aquire / release semantics.
 			std::atomic<AllocationManager*> manager = nullptr;
-			AllocRecord* next = nullptr;  // Pointer to the next allocation record in a forward linked list
-			AllocRecord* prev = nullptr;  // Pointer to the previous allocation record in a backward linked list
+			/// @brief Pointer to the next allocation record in a forward linked list
+			AllocRecord* next = nullptr;
+			/// @brief Pointer to the previous allocation record in a backward linked list
+			AllocRecord* prev = nullptr;
 
 			/// @brief The size of the user allocation
 			size_t size = 0;
