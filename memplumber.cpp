@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <thread>
+#include <mutex>
 
 #ifndef MEMPLUMBER_FILENAME_LEN
 #	define MEMPLUMBER_FILENAME_LEN 100
@@ -90,75 +91,6 @@ namespace
 
 		return file;
 	}
-
-	/// @brief Reenterant spinlock that can be locked multiple times by the same thread.
-	///
-	/// The calling thread must call unlock() the same number of times it called lock() to fully release the lock.
-	/// The behavior is undefined if a thread terminates while holding the lock, or if a thread attempts to unlock a
-	/// lock it does not own.
-	class ThreadOwnerSpinLock
-	{
-	public:
-		void lock()
-		{
-			std::thread::id thisThreadId = std::this_thread::get_id();
-
-			if (m_owningThreadId.load(std::memory_order_relaxed) == thisThreadId)
-			{
-				m_lockCount++;  // Reentrant lock, increment the count and return
-				return;
-			}
-
-			std::thread::id expected;
-
-			while (!m_owningThreadId.compare_exchange_weak(expected, thisThreadId, std::memory_order_acquire))
-			{
-				expected = std::thread::id();  // Reset expected to default value for the next iteration
-				                               // Spin until the lock is acquired
-
-				// TODO: Consider yielding the thread or using a backoff strategy to reduce CPU usage during contention
-			}
-
-			m_lockCount = 1;
-		}
-
-		void unlock()
-		{
-#ifndef NDEBUG
-			std::thread::id thisThreadId = std::this_thread::get_id();
-			std::thread::id owningThreadId = m_owningThreadId.load(std::memory_order_relaxed);
-			assert(owningThreadId == thisThreadId &&
-			       "ThreadOwnerSpinLock::unlock() called by a thread that does not own the lock");
-#endif  // NDEBUG
-			assert(m_lockCount > 0 && "ThreadOwnerSpinLock::unlock() called when lock count is already zero");
-
-			if (--m_lockCount == 0)
-			{
-				m_owningThreadId.store(std::thread::id(), std::memory_order_release);
-			}
-		}
-
-	private:
-		std::atomic<std::thread::id> m_owningThreadId{ std::thread::id() };
-		int m_lockCount{ 0 };
-	};
-
-	struct LockGuard
-	{
-		LockGuard(ThreadOwnerSpinLock& lock) noexcept : lock(lock)
-		{
-			lock.lock();
-		}
-		LockGuard(const LockGuard&) = delete;
-		LockGuard& operator=(const LockGuard&) = delete;
-		~LockGuard() noexcept
-		{
-			lock.unlock();
-		}
-
-	private:
-		ThreadOwnerSpinLock& lock;
-	};
 }  // namespace
 
 namespace memplumb
@@ -247,7 +179,7 @@ namespace memplumb
 				}
 
 				// Begin critical section to modify the allocation list
-				LockGuard guard(m_Lock);
+				LockGuard lock(m_Mtx);
 				record.manager = this;
 
 				// Insert the record at the head of the linked list
@@ -308,7 +240,7 @@ namespace memplumb
 			MemoryState getMemoryState(Logger* logger = nullptr) const
 			{
 				// Begin critical section to read the allocation list
-				LockGuard guard(m_Lock);
+				LockGuard lock(m_Mtx);
 
 				MemoryState state{};
 				for (AllocRecord* record = m_AllocationList.head; record != nullptr; record = record->next)
@@ -335,7 +267,8 @@ namespace memplumb
 
 			const char* m_Name = nullptr;
 			LinkedList m_AllocationList;
-			mutable ThreadOwnerSpinLock m_Lock;
+			mutable std::recursive_mutex m_Mtx;
+			using LockGuard = std::lock_guard<std::recursive_mutex>;
 		};
 
 		/// @brief Allocates a memory block and associates it with the provided manager.
