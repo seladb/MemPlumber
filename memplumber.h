@@ -33,14 +33,16 @@ namespace memplumb
 	/// the file will be overridden.
 	void configureLogging(bool verbose, const char* fileDumperName = "", bool append = false);
 
-	/// @brief Start tracking memory allocations
+	/// @brief Start tracking new memory allocations
 	void startTracking();
 
-	/// @brief Stop tracking memory allocations
+	/// @brief Stop tracking new memory allocations
+	///
+	/// @note Previously tracked memory allocations will still be tracked.
 	void stopTracking();
 
-	/// @brief Stop tracking memory allocations and free all allocated memory
-	void stopTrackingAndFreeAllMemory();
+	/// @brief Drops all current runtime tracking data.
+	void dropTrackingData();
 
 	struct MemoryState
 	{
@@ -120,7 +122,8 @@ public:
 	 */
 	static void stopAndFreeAllMemory()
 	{
-		memplumb::stopTrackingAndFreeAllMemory();
+		memplumb::stopTracking();
+		memplumb::dropTrackingData();
 	}
 
 	/**

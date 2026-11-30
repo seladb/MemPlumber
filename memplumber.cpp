@@ -126,8 +126,11 @@ namespace memplumb
 		/// @brief Inline allocation record structure, that is prepended to each allocation block.
 		struct AllocRecord
 		{
-			AllocationManager* manager = nullptr;  // Pointer to the allocation manager that owns this record
-			AllocRecord* next = nullptr;           // Pointer to the next allocation record in a forward linked list
+			// @brief Pointer to the allocation manager that owns this record
+			//
+			// Pointer should be accessed through aquire / release semantics.
+			std::atomic<AllocationManager*> manager = nullptr;
+			AllocRecord* next = nullptr;  // Pointer to the next allocation record in a forward linked list
 			AllocRecord* prev = nullptr;  // Pointer to the previous allocation record in a backward linked list
 
 			/// @brief The size of the user allocation
@@ -196,18 +199,16 @@ namespace memplumb
 				}
 			}
 
-			void endTracking(AllocRecord& record)
+			bool tryEndTracking(AllocRecord& record) noexcept
 			{
-				if (record.manager != this)
-				{
-					// The record is not being tracked by this manager
-					// Handle this case as needed (e.g., log a warning, throw an exception, etc.)
-					throw std::runtime_error("Allocation record is not being tracked by this manager");
-				}
-
 				// Begin critical section to modify the allocation list
-				LockGuard guard(m_Lock);
-				record.manager = nullptr;
+				LockGuard lock(m_Mtx);
+
+				// Record already detached by concurrent operation (e.g another thread calling dropTrackingData)
+				if (record.manager.load(std::memory_order_relaxed) != this)
+				{
+					return false;
+				}
 
 				// Unlink the record from the linked list
 				if (record.next != nullptr)
@@ -232,6 +233,30 @@ namespace memplumb
 				// Detach the record from the list.
 				record.next = nullptr;
 				record.prev = nullptr;
+
+				// Publish "detached" record.
+				record.manager.store(nullptr, std::memory_order_release);
+				return true;
+			}
+
+			void dropTrackingData()
+			{
+				// Begin critical section to modify the allocation list
+				LockGuard lock(m_Mtx);
+
+				for (AllocRecord* record = m_AllocationList.head; record != nullptr;)
+				{
+					AllocRecord* nextRecord = record->next;
+					record->next = nullptr;
+					record->prev = nullptr;
+
+					// Publish "detached" record
+					record->manager.store(nullptr, std::memory_order_release);
+					record = nextRecord;
+				}
+
+				m_AllocationList.head = nullptr;
+				m_AllocationList.tail = nullptr;
 			}
 
 			/// @brief Get the current memory state as tracked by this manager
@@ -361,16 +386,19 @@ namespace memplumb
 
 			// If the allocation was tracked, notify the manager to stop tracking it
 			// If the manager is nullptr, the allocation was not tracked, and we can skip this step
-			if (record->manager != nullptr)
+			auto* manager = record->manager.load(std::memory_order_acquire);
+			const char* managerName = "Untracked";
+			if (manager != nullptr)
 			{
-				record->manager->endTracking(*record);
+				managerName = manager->getName();
+				manager->tryEndTracking(*record);
 			}
 
 			if (logger != nullptr)
 			{
 				logger->logVerbose("[%s] Deallocated object at 0x%p (size %zu[bytes]) allocated in: %s:%d\n",
-				                   record->manager != nullptr ? record->manager->getName() : "Untracked",
-				                   record->getDataPtr(), record->size, record->filename.data(), record->line);
+				                   managerName, record->getDataPtr(), record->size, record->filename.data(),
+				                   record->line);
 			}
 
 			// Free the entire allocation block
@@ -467,10 +495,9 @@ namespace memplumb
 		g_TrackingEnabled = false;
 	}
 
-	void stopTrackingAndFreeAllMemory()
+	void dropTrackingData()
 	{
-		stopTracking();
-		// TODO: Free all tracked memory
+		runtimeAllocManager.dropTrackingData();
 	}
 
 	MemoryState getMemoryState()
