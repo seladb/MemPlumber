@@ -7,6 +7,7 @@
 #include <thread>
 #include <random>
 #include <chrono>
+#include <array>
 
 struct SimpleStruct
 {
@@ -205,7 +206,23 @@ namespace
 		LibClass* libClassArr[totalObjects];
 		ComplexClass* complexClassArr[totalObjects];
 
-		template <typename T> void performActions(T*& obj, int action)
+		struct ActionStats
+		{
+			size_t allocation = 0;
+			size_t deallocation = 0;
+		};
+
+		struct WorkerActionStats
+		{
+			ActionStats simpleStruct;
+			ActionStats simpleClass;
+			ActionStats inheritedClass;
+			ActionStats classWithMemAllocations;
+			ActionStats libClass;
+			ActionStats complexClass;
+		};
+
+		template <typename T> void performActions(T*& obj, int action, ActionStats& stats)
 		{
 			switch (action)
 			{
@@ -214,22 +231,32 @@ namespace
 				if (obj == nullptr)
 				{
 					obj = new T();
+					stats.allocation++;
 				}
 				break;
 			case 1:
 				// Deallocate
-				delete obj;
-				obj = nullptr;
+				if (obj != nullptr)
+				{
+					delete obj;
+					stats.deallocation++;
+					obj = nullptr;
+				}
 				break;
 			case 2:
 				// Reallocate
-				delete obj;
+				if (obj != nullptr)
+				{
+					delete obj;
+					stats.deallocation++;
+				}
 				obj = new T();
+				stats.allocation++;
 				break;
 			}
 		}
 
-		void worker(size_t i, int workSeconds, int seed)
+		void worker(size_t i, int workSeconds, int seed, WorkerActionStats& stats)
 		{
 			size_t startIdx = i * NUM_OF_OBJECTS_PER_THREAD;
 			std::mt19937 rng(seed);
@@ -250,22 +277,22 @@ namespace
 				switch (objectType)
 				{
 				case 0:
-					performActions(simpleStructArr[index], action);
+					performActions(simpleStructArr[index], action, stats.simpleStruct);
 					break;
 				case 1:
-					performActions(simpleClassArr[index], action);
+					performActions(simpleClassArr[index], action, stats.simpleClass);
 					break;
 				case 2:
-					performActions(inheritedClassArr[index], action);
+					performActions(inheritedClassArr[index], action, stats.inheritedClass);
 					break;
 				case 3:
-					performActions(classWithMemAllocationsArr[index], action);
+					performActions(classWithMemAllocationsArr[index], action, stats.classWithMemAllocations);
 					break;
 				case 4:
-					performActions(libClassArr[index], action);
+					performActions(libClassArr[index], action, stats.libClass);
 					break;
 				case 5:
-					performActions(complexClassArr[index], action);
+					performActions(complexClassArr[index], action, stats.complexClass);
 					break;
 				}
 			}
@@ -290,27 +317,38 @@ namespace
 	}  // namespace AllocateLongRunningMultithreadStatics
 }  // namespace
 
+#define DESTRUCTIVE_INTERFERENCE_SIZE 64
+
+
 TEST_CASE(AllocateLongRunningMultithread)
 {
 	START_TEST;
 
+	// Pull static arrays from the namespace.
 	using namespace AllocateLongRunningMultithreadStatics;
 
 	for (size_t i = 0; i < totalObjects; i++)
 	{
-		AllocateLongRunningMultithreadStatics::simpleStructArr[i] = nullptr;
-		AllocateLongRunningMultithreadStatics::simpleClassArr[i] = nullptr;
-		AllocateLongRunningMultithreadStatics::inheritedClassArr[i] = nullptr;
-		AllocateLongRunningMultithreadStatics::classWithMemAllocationsArr[i] = nullptr;
-		AllocateLongRunningMultithreadStatics::libClassArr[i] = nullptr;
-		AllocateLongRunningMultithreadStatics::complexClassArr[i] = nullptr;
+		simpleStructArr[i] = nullptr;
+		simpleClassArr[i] = nullptr;
+		inheritedClassArr[i] = nullptr;
+		classWithMemAllocationsArr[i] = nullptr;
+		libClassArr[i] = nullptr;
+		complexClassArr[i] = nullptr;
 	}
+
+	// Align to prevent false sharing
+	struct alignas(DESTRUCTIVE_INTERFERENCE_SIZE) Stats
+	{
+		WorkerActionStats inner;
+	};
+	std::array<Stats, NUM_OF_THREADS> stats;
 
 	std::thread threads[NUM_OF_THREADS];
 	for (size_t i = 0; i < NUM_OF_THREADS; i++)
 	{
 		threads[i] = std::thread([&, i]() {
-			worker(i, 20, 420 * i % 100);  // Each thread will run for 20 seconds
+			worker(i, 20, 420 * i % 100, stats[i].inner);  // Each thread will run for 20 seconds
 		});
 	}
 
