@@ -105,6 +105,19 @@ namespace memplumb
 			FILE* fd = nullptr;    // File descriptor for logging, non-owned
 			bool verbose = false;  // Flag indicating whether to log verbose information
 
+			template <typename... Args>
+			void logError(const char* format, Args&&... args)
+			{
+				if (fd != nullptr)
+				{
+					fprintf(fd, format, std::forward<Args>(args)...);
+				}
+				else
+				{
+					fprintf(stderr, format, std::forward<Args>(args)...);
+				}
+			}
+
 			template <typename... Args> void logInfo(const char* format, Args&&... args)
 			{
 				if (fd != nullptr)
@@ -119,9 +132,27 @@ namespace memplumb
 					fprintf(fd, format, std::forward<Args>(args)...);
 				}
 			}
+
+			/// @brief Helper method to always log to either the logger, or stderr directly if logger is nullptr.
+			template<typename... Args>
+			static void staticLogError(Logger* logger, const char* format, Args&&... args)
+			{
+				Logger errLogger{ stderr, true };
+				if (logger != nullptr)
+				{
+					logger = &errLogger;
+				}
+				logger->logError(format, std::forward<Args>(args)...);
+			}
 		};
 
 		class AllocationManager;
+
+		enum class MagicAllocationState : uint32_t
+		{
+			Valid = 0xDEADBEEF,
+			Invalid = 0xBADF00D
+		};
 
 		/// @brief Inline allocation record structure, that is prepended to each allocation block.
 		struct AllocRecord
@@ -139,6 +170,7 @@ namespace memplumb
 			size_t size = 0;
 			FilenameBuffer filename{};
 			int line = 0;
+			MagicAllocationState magicSignature = MagicAllocationState::Valid;
 
 			size_t getTotalSize() const
 			{
@@ -385,6 +417,11 @@ namespace memplumb
 
 			// Get the allocation record preceding the user pointer
 			auto* record = AllocRecord::fromDataPtr(pointer);
+			if (record->magicSignature != MagicAllocationState::Valid)
+			{
+				Logger::staticLogError(logger, "[ERROR] Attempting to double-free record at 0x%p!!!", record->getDataPtr());
+				return;  // Invalid record, do not proceed with deallocation
+			}
 
 			// If the allocation was tracked, notify the manager to stop tracking it
 			// If the manager is nullptr, the allocation was not tracked, and we can skip this step
@@ -403,6 +440,7 @@ namespace memplumb
 				                   record->line);
 			}
 
+			record->magicSignature = MagicAllocationState::Invalid;  // Mark the record as invalid
 			// Free the entire allocation block
 			free(record);
 		}
