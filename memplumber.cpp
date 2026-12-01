@@ -187,6 +187,8 @@ namespace memplumber
 		};
 		static_assert(std::is_nothrow_constructible<AllocRecord>::value, "AllocRecord must be nothrow constructible");
 		static_assert(std::is_trivially_destructible<AllocRecord>::value, "AllocRecord must be trivially destructible");
+		// Compile-time checked to skip alignment checks of `ptr + AllocRecord` being aligned on an 8 byte boundary.
+		static_assert(sizeof(AllocRecord) % 8 == 0, "AllocRecord end must be aligned with 8-byte boundary");
 
 		class AllocationManager
 		{
