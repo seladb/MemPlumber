@@ -11,11 +11,13 @@
  *
  * The output should look something like this:
  *
- * Found leaked object at 0x001A6E90 (size 4[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:33
- * Found leaked object at 0x001A6F10 (size 4[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:34
- * Found leaked object at 0x001A7020 (size 40[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:37
- * Number of leaked objects: 3
- * Total number of memory leaked: 48[bytes]
+ * [Runtime Allocation Manager] Active object at 0x001A6E90 (size 4[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:33
+ * [Runtime Allocation Manager] Active object at 0x001A6F10 (size 4[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:34
+ * [Runtime Allocation Manager] Active object at 0x001A7020 (size 40[bytes]) allocated in: C:\MemPlumber\Examples\example1.cpp:37
+ * Summary:
+ *  - Allocator name: Runtime Allocation Manager
+ *  - Total active user allocations: 3
+ *  - Total active user allocations size: 48[bytes]
  *
  */
 
@@ -28,7 +30,7 @@ int main(int argc, const char* argv[])
 {
 
 	// start collecting mem allocations info
-	MemPlumber::start();
+	memplumber::startTracking();
 
 	// init 2 objects
 	int* num = new int(100);
@@ -38,16 +40,14 @@ int main(int argc, const char* argv[])
 	MyClass* myClassArr = new MyClass[10];
 
 	// run memory leak test in verbose mode
-	size_t memLeakCount;
-	uint64_t memLeakSize;
-	MemPlumber::memLeakCheck(memLeakCount, memLeakSize, true);
+	memplumber::MemoryState snapshot = memplumber::dumpMemoryState(true);
 
 	// print memory leak results
-	printf("Number of leaked objects: %d\nTotal amount of memory leaked: %d[bytes]\n", (int)memLeakCount,
-	       (int)memLeakSize);
+	printf("Number of leaked objects: %d\nTotal amount of memory leaked: %d[bytes]\n", (int)snapshot.activeOverheadAllocations,
+	       (int)snapshot.activeUserAllocatedMemorySize);
 
 	// stop collecting mem allocations info
-	MemPlumber::stop();
+	memplumber::stopTracking();
 
 	return 0;
 }

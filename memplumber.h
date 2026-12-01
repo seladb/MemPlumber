@@ -17,7 +17,7 @@ void operator delete(void* pointer, std::size_t size);
 void operator delete[](void* pointer, std::size_t size);
 #endif
 
-namespace memplumb
+namespace memplumber
 {
 	namespace internal
 	{
@@ -74,7 +74,7 @@ namespace memplumb
 	///   Has no effect on stdout.
 	MemoryState dumpMemoryState(bool verbose, const char* file = "", bool append = false);
 	MemoryState dumpStaticMemoryState(bool verbose, const char* file = "", bool append = false);
-}  // namespace memplumb
+}  // namespace memplumber
 
 /**
  * @class MemPlumber
@@ -104,8 +104,8 @@ public:
 	 */
 	static void start(bool verbose = false, const char* fileDumperName = "", bool append = false)
 	{
-		memplumb::configureLogging(verbose, fileDumperName, append);
-		memplumb::startTracking();
+		memplumber::configureLogging(verbose, fileDumperName, append);
+		memplumber::startTracking();
 	}
 
 	/**
@@ -113,7 +113,7 @@ public:
 	 */
 	static void stop()
 	{
-		memplumb::stopTracking();
+		memplumber::stopTracking();
 	}
 
 	/**
@@ -122,8 +122,8 @@ public:
 	 */
 	static void stopAndFreeAllMemory()
 	{
-		memplumb::stopTracking();
-		memplumb::dropTrackingData();
+		memplumber::stopTracking();
+		memplumber::dropTrackingData();
 	}
 
 	/**
@@ -142,7 +142,7 @@ public:
 	static void memLeakCheck(size_t& memLeakCount, uint64_t& memLeakSize, bool verbose = false,
 	                         const char* fileDumperName = "", bool append = false)
 	{
-		auto state = memplumb::dumpMemoryState(verbose, fileDumperName, append);
+		auto state = memplumber::dumpMemoryState(verbose, fileDumperName, append);
 		memLeakCount = state.activeUserAllocations;
 		memLeakSize = state.activeUserAllocatedMemorySize;
 	}
@@ -165,7 +165,7 @@ public:
 	static void staticMemCheck(size_t& memCount, uint64_t& memSize, bool verbose = false,
 	                           const char* fileDumperName = "", bool append = false)
 	{
-		auto state = memplumb::dumpStaticMemoryState(verbose, fileDumperName, append);
+		auto state = memplumber::dumpStaticMemoryState(verbose, fileDumperName, append);
 		memCount = state.activeUserAllocations;
 		memSize = state.activeUserAllocatedMemorySize;
 	}
@@ -176,7 +176,7 @@ public:
 #	define MEMPLUMBER_MAIN(programMain)                                                                               \
 		int main(int argc, char* argv[])                                                                               \
 		{                                                                                                              \
-			memplumb::internal::signalProgramStarted();                                                                \
+			memplumber::internal::signalProgramStarted();                                                                \
 			return programMain(argc, argv);                                                                            \
 		}
 

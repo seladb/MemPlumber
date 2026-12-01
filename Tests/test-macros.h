@@ -72,14 +72,14 @@
 #define CHECK_MEM_LEAK_V2(expectedLeakCount, expectedLeakSize)                                                         \
 	do                                                                                                                 \
 	{                                                                                                                  \
-		memplumb::MemoryState state;                                                                                   \
+		memplumber::MemoryState state;                                                                                   \
 		if (MEM_CHECK_VERBOSE_INNER)                                                                                   \
 		{                                                                                                              \
-			state = memplumb::dumpMemoryState(true);                                                                   \
+			state = memplumber::dumpMemoryState(true);                                                                   \
 		}                                                                                                              \
 		else                                                                                                           \
 		{                                                                                                              \
-			state = memplumb::getMemoryState();                                                                        \
+			state = memplumber::getMemoryState();                                                                        \
 		}                                                                                                              \
 		TEST_ASSERT_EQUAL(state.activeUserAllocations, expectedLeakCount);                                             \
 		TEST_ASSERT_EQUAL(state.activeUserAllocatedMemorySize, expectedLeakSize);                                      \

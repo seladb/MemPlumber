@@ -93,7 +93,7 @@ namespace
 	}
 }  // namespace
 
-namespace memplumb
+namespace memplumber
 {
 	namespace
 	{
@@ -622,13 +622,13 @@ namespace memplumb
 		return state;
 	}
 
-}  // namespace memplumb
+}  // namespace memplumber
 
 // Throwing versions
 void* operator new(std::size_t size, const char* file, int line)
 {
-	return memplumb::allocateMemory(memplumb::getCurrentAllocationManager(), size, file, line,
-	                                &memplumb::globalLogger.logger);
+	return memplumber::allocateMemory(memplumber::getCurrentAllocationManager(), size, file, line,
+	                                &memplumber::globalLogger.logger);
 }
 
 void* operator new[](std::size_t size, const char* file, int line)
@@ -639,8 +639,8 @@ void* operator new[](std::size_t size, const char* file, int line)
 // Non-throwing versions
 void* operator new(std::size_t size, const char* file, int line, std::nothrow_t) noexcept
 {
-	return memplumb::allocateMemory(std::nothrow, memplumb::getCurrentAllocationManager(), size, file, line,
-	                                &memplumb::globalLogger.logger);
+	return memplumber::allocateMemory(std::nothrow, memplumber::getCurrentAllocationManager(), size, file, line,
+	                                &memplumber::globalLogger.logger);
 }
 
 void* operator new[](std::size_t size, const char* file, int line, std::nothrow_t) noexcept
@@ -651,7 +651,7 @@ void* operator new[](std::size_t size, const char* file, int line, std::nothrow_
 // Deallocation versions
 void operator delete(void* pointer, const char* file, int line)
 {
-	memplumb::deallocateMemory(std::nothrow, pointer, &memplumb::globalLogger.logger);
+	memplumber::deallocateMemory(std::nothrow, pointer, &memplumber::globalLogger.logger);
 }
 
 // Standard replaceable global new/delete operators
