@@ -67,7 +67,11 @@ namespace memplumber
 	/// @return A MemoryState structure containing information about static variable allocations
 	MemoryState getStaticMemoryState();
 
-	/// @brief Dump the current memory state to a file
+	/// @brief Dump the current memory state to a file.
+	/// 
+	/// The function can print a verbose output of all active allocations or just a summary.
+	/// 
+	/// @param verbose If true, the runtime will log each memory allocation and deallocation
 	/// @param file The name of the file to which the memory state will be dumped.
 	///   If an empty string or nullptr, stdout will be used instead.
 	/// @param append Controls if the file will be appended to (if it already exists) or overridden.
