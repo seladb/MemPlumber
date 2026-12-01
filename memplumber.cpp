@@ -198,7 +198,7 @@ namespace memplumber
 			/// @param name The name of the allocation manager, used for logging and debugging purposes. If nullptr, no
 			/// name is assigned.
 			/// @warning The name is not copied, so it must remain valid for the lifetime of the allocation manager.
-			AllocationManager(const char* name = nullptr) : m_Name(name)
+			explicit AllocationManager(const char* name = nullptr) : m_Name(name)
 			{}
 
 			const char* getName() const
