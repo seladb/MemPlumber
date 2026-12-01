@@ -21,6 +21,7 @@ add_executable(static-var-tests test-macros.h static-var-tests.cpp)
 add_executable(inner-lib-tests test-macros.h inner-lib-tests.cpp)
 
 add_executable(load-tests test-macros.h load-tests.cpp)
+add_executable(load-tests-mt test-macros.h load-tests-mt.cpp)
 
 target_link_libraries(basic-tests PUBLIC memplumber)
 
@@ -30,6 +31,8 @@ target_link_libraries(inner-lib-tests PUBLIC memplumber TestLib)
 
 target_link_libraries(load-tests PUBLIC memplumber TestLib)
 
+target_link_libraries(load-tests-mt PUBLIC memplumber TestLib)
+
 add_test(NAME basic-tests COMMAND $<TARGET_FILE:basic-tests>)
 
 add_test(NAME static-var-tests COMMAND $<TARGET_FILE:static-var-tests>)
@@ -37,3 +40,5 @@ add_test(NAME static-var-tests COMMAND $<TARGET_FILE:static-var-tests>)
 add_test(NAME inner-lib-tests COMMAND $<TARGET_FILE:inner-lib-tests>)
 
 add_test(NAME load-tests COMMAND $<TARGET_FILE:load-tests>)
+
+add_test(NAME load-tests-mt COMMAND $<TARGET_FILE:load-tests-mt>)

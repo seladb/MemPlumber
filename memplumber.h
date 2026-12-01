@@ -2,8 +2,7 @@
 
 #include <string>
 #include <new>
-#include <stdint.h>
-#include "memplumber-internals.h"
+#include <cstdint>
 
 // Prototypes
 void* operator new(std::size_t size, const char* file, int line);
@@ -17,6 +16,69 @@ void operator delete[](void* pointer);
 void operator delete(void* pointer, std::size_t size);
 void operator delete[](void* pointer, std::size_t size);
 #endif
+
+namespace memplumber
+{
+	namespace internal
+	{
+		/// @brief Signal that the program has started (used for static variable tracking)
+		void signalProgramStarted();
+	}  // namespace internal
+
+	/// @brief Configure the logging options of MemPlumber allocations
+	/// @param[in] verbose If true, the runtime will log each memory allocation and deallocation
+	/// @param[in] fileDumperName The name of the file to which the logging information will be dumped. If an empty,
+	/// stdout will be used instead.
+	/// @param[in] append Controls if the logging information will be appended to the file (if it already exists) or if
+	/// the file will be overridden.
+	void configureLogging(bool verbose, const char* fileDumperName = "", bool append = false);
+
+	/// @brief Start tracking new memory allocations
+	void startTracking();
+
+	/// @brief Stop tracking new memory allocations
+	///
+	/// @note Previously tracked memory allocations will still be tracked.
+	void stopTracking();
+
+	/// @brief Drops all current runtime tracking data.
+	void dropTrackingData();
+
+	struct MemoryState
+	{
+		/// @brief The number of active allocations
+		size_t activeUserAllocations = 0;
+
+		/// @brief The total size of active allocations
+		size_t activeUserAllocatedMemorySize = 0;
+
+		/// @brief The number of active allocations by the MemPlumber library itself (overhead)
+		size_t activeOverheadAllocations = 0;
+
+		/// @brief The total size of active allocations by the MemPlumber library itself (overhead)
+		size_t activeOverheadAllocatedMemorySize = 0;
+	};
+
+	/// @brief Get the current memory state as tracked by MemPlumber
+	/// @return A MemoryState structure containing information about active allocations
+	MemoryState getMemoryState();
+
+	/// @brief Get the current memory state of static variables as tracked by MemPlumber
+	/// @return A MemoryState structure containing information about static variable allocations
+	MemoryState getStaticMemoryState();
+
+	/// @brief Dump the current memory state to a file.
+	/// 
+	/// The function can print a verbose output of all active allocations or just a summary.
+	/// 
+	/// @param verbose If true, the runtime will log each memory allocation and deallocation
+	/// @param file The name of the file to which the memory state will be dumped.
+	///   If an empty string or nullptr, stdout will be used instead.
+	/// @param append Controls if the file will be appended to (if it already exists) or overridden.
+	///   Has no effect on stdout.
+	MemoryState dumpMemoryState(bool verbose, const char* file = "", bool append = false);
+	MemoryState dumpStaticMemoryState(bool verbose, const char* file = "", bool append = false);
+}  // namespace memplumber
 
 /**
  * @class MemPlumber
@@ -46,7 +108,8 @@ public:
 	 */
 	static void start(bool verbose = false, const char* fileDumperName = "", bool append = false)
 	{
-		__start(verbose, fileDumperName, append);
+		memplumber::configureLogging(verbose, fileDumperName, append);
+		memplumber::startTracking();
 	}
 
 	/**
@@ -54,7 +117,7 @@ public:
 	 */
 	static void stop()
 	{
-		__stop();
+		memplumber::stopTracking();
 	}
 
 	/**
@@ -63,7 +126,8 @@ public:
 	 */
 	static void stopAndFreeAllMemory()
 	{
-		__stop_and_free_all_mem();
+		memplumber::stopTracking();
+		memplumber::dropTrackingData();
 	}
 
 	/**
@@ -82,7 +146,9 @@ public:
 	static void memLeakCheck(size_t& memLeakCount, uint64_t& memLeakSize, bool verbose = false,
 	                         const char* fileDumperName = "", bool append = false)
 	{
-		__mem_leak_check(memLeakCount, memLeakSize, verbose, fileDumperName, append);
+		auto state = memplumber::dumpMemoryState(verbose, fileDumperName, append);
+		memLeakCount = state.activeUserAllocations;
+		memLeakSize = state.activeUserAllocatedMemorySize;
 	}
 
 	/**
@@ -103,17 +169,19 @@ public:
 	static void staticMemCheck(size_t& memCount, uint64_t& memSize, bool verbose = false,
 	                           const char* fileDumperName = "", bool append = false)
 	{
-		__static_mem_check(memCount, memSize, verbose, fileDumperName, append);
+		auto state = memplumber::dumpStaticMemoryState(verbose, fileDumperName, append);
+		memCount = state.activeUserAllocations;
+		memSize = state.activeUserAllocatedMemorySize;
 	}
 };
 
-#ifdef COLLECT_STATIC_VAR_DATA
+#ifdef MEMPLUMBER_COLLECT_STATIC_VAR_DATA
 
 #	define MEMPLUMBER_MAIN(programMain)                                                                               \
 		int main(int argc, char* argv[])                                                                               \
 		{                                                                                                              \
-			__program_started();                                                                                       \
+			memplumber::internal::signalProgramStarted();                                                                \
 			return programMain(argc, argv);                                                                            \
 		}
 
-#endif  // COLLECT_STATIC_VAR_DATA
+#endif  // MEMPLUMBER_COLLECT_STATIC_VAR_DATA

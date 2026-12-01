@@ -68,3 +68,19 @@
 	MemPlumber::memLeakCheck(memLeakCount, memLeakSize, MEM_CHECK_VERBOSE_INNER);                                      \
 	TEST_ASSERT_EQUAL(memLeakCount, expectedLeakCount);                                                                \
 	TEST_ASSERT_EQUAL(memLeakSize, expectedLeakSize)
+
+#define CHECK_MEM_LEAK_V2(expectedLeakCount, expectedLeakSize)                                                         \
+	do                                                                                                                 \
+	{                                                                                                                  \
+		memplumber::MemoryState state;                                                                                   \
+		if (MEM_CHECK_VERBOSE_INNER)                                                                                   \
+		{                                                                                                              \
+			state = memplumber::dumpMemoryState(true);                                                                   \
+		}                                                                                                              \
+		else                                                                                                           \
+		{                                                                                                              \
+			state = memplumber::getMemoryState();                                                                        \
+		}                                                                                                              \
+		TEST_ASSERT_EQUAL(state.activeUserAllocations, expectedLeakCount);                                             \
+		TEST_ASSERT_EQUAL(state.activeUserAllocatedMemorySize, expectedLeakSize);                                      \
+	} while (0)
