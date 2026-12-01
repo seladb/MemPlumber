@@ -105,8 +105,7 @@ namespace memplumb
 			FILE* fd = nullptr;    // File descriptor for logging, non-owned
 			bool verbose = false;  // Flag indicating whether to log verbose information
 
-			template <typename... Args>
-			void logError(const char* format, Args&&... args)
+			template <typename... Args> void logError(const char* format, Args&&... args)
 			{
 				if (fd != nullptr)
 				{
@@ -134,8 +133,7 @@ namespace memplumb
 			}
 
 			/// @brief Helper method to always log to either the logger, or stderr directly if logger is nullptr.
-			template<typename... Args>
-			static void staticLogError(Logger* logger, const char* format, Args&&... args)
+			template <typename... Args> static void staticLogError(Logger* logger, const char* format, Args&&... args)
 			{
 				Logger errLogger{ stderr, true };
 				if (logger != nullptr)
@@ -160,7 +158,7 @@ namespace memplumb
 			// @brief Pointer to the allocation manager that owns this record
 			//
 			// Pointer should be accessed through aquire / release semantics.
-			std::atomic<AllocationManager*> manager = nullptr;
+			std::atomic<AllocationManager*> manager{ nullptr };
 			/// @brief Pointer to the next allocation record in a forward linked list
 			AllocRecord* next = nullptr;
 			/// @brief Pointer to the previous allocation record in a backward linked list
@@ -419,7 +417,8 @@ namespace memplumb
 			auto* record = AllocRecord::fromDataPtr(pointer);
 			if (record->magicSignature != MagicAllocationState::Valid)
 			{
-				Logger::staticLogError(logger, "[ERROR] Attempting to double-free record at 0x%p!!!", record->getDataPtr());
+				Logger::staticLogError(logger, "[ERROR] Attempting to double-free record at 0x%p!!!",
+				                       record->getDataPtr());
 				return;  // Invalid record, do not proceed with deallocation
 			}
 
